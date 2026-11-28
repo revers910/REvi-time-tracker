@@ -1,4 +1,5 @@
-const APP_VERSION='1.1.1';
+const DRIVE_CLIENT_ID='612647889329-omgpb364vg7s8998popkju1d47tm9mjf.apps.googleusercontent.com';
+const APP_VERSION='1.2.0';
 /* ---------- онлайн-версия: офлайн-режим, постоянное хранилище, уведомление об обновлении ---------- */
 if('serviceWorker' in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).catch(()=>{});
 try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(e){}
@@ -76,29 +77,93 @@ const addD=(d,n)=>ymd(new Date(d+'T12:00').getTime()+n*864e5);
 const WD=['Вс','Пн','Вт','Ср','Чт','Пт','Сб'];
 const shard=t=>'e'+ymd(t).slice(0,7);
 /* ---------- хранение и синхронизация ---------- */
-S.upd=S.upd||null;let DB=null,UID=null,sync='проверяю…',dirty=new Set(),tmr=null;
+S.upd=S.upd||null;let REMOTE=null,RKIND='',sync='проверяю…',dirty=new Set(),tmr=null,needLogin=false,ch=false;
 const touch=k=>{S.upd[k]=Date.now();dirty.add(k)};
 let fresh=!hadLocal;
 if(!S.upd){S.upd={};if(hadLocal){touch('meta');S.entries.forEach(e=>touch(shard(e.start)))}}
-const metaOf=()=>({cats:S.cats,plans:S.plans,rec:S.rec,skip:S.skip,run:S.run});
-let warned=false;function save(){try{localStorage.setItem(K,JSON.stringify(S))}catch(e){if(!warned){warned=true;alert('Не удалось сохранить данные: память браузера заполнена или недоступна. Сделайте экспорт JSON на вкладке «Настройки».')}}if(DB&&dirty.size){clearTimeout(tmr);tmr=setTimeout(push,1200)}}
+const metaOf=()=>({cats:S.cats,plans:S.plans,rec:S.rec,skip:S.skip,run:S.run,pal:S.pal});
+/* состояние синхронизации этого устройства: подключена ли, что уже синхронизировано */
+const SY=(()=>{let o=ld('ttsync');o=o&&typeof o=='object'?o:{};const m=v=>v&&typeof v=='object'&&!Array.isArray(v)?v:{};return{on:o.on===true,seen:m(o.seen),base:m(o.base)}})();
+const saveSY=()=>{try{localStorage.setItem('ttsync',JSON.stringify(SY))}catch(e){}};
+let warned=false;function save(){try{localStorage.setItem(K,JSON.stringify(S))}catch(e){if(!warned){warned=true;alert('Не удалось сохранить данные: память браузера заполнена или недоступна. Сделайте экспорт JSON на вкладке «Настройки».')}}if(REMOTE&&dirty.size){clearTimeout(tmr);tmr=setTimeout(push,1200)}}
 function setSync(t){sync=t;const e=$('#sy');if(e)e.textContent=t}
-async function push(){if(!DB||fresh)return;try{const col=DB.collection('data/users/'+UID);
-  for(const k of [...dirty]){await col.doc(k).set(k=='meta'?{...metaOf(),upd:S.upd.meta}:{list:S.entries.filter(e=>shard(e.start)==k),upd:S.upd[k]});dirty.delete(k)}
-  setSync('синхронизировано в '+hm(Date.now()))}catch(e){setSync('ошибка отправки, повторю позже')}}
+const NAMEOK=/^(meta|e\d{4}-\d{2})$/;
+const errTxt=e=>e&&e.needLogin?'нужно войти в Google заново':e&&e.status==403?'доступ запрещён или превышен лимит (403)':e&&e.status==429?'слишком много запросов, повторю позже':!navigator.onLine?'нет сети, повторю позже':'ошибка синхронизации, повторю позже';
+let busy=Promise.resolve();const queue=fn=>busy=busy.then(fn,fn);
+const push=()=>queue(_push),pull=()=>queue(_pull);
+const maybeRender=()=>{if(ch&&!/^(INPUT|SELECT|TEXTAREA)$/.test((document.activeElement||{}).tagName))render();else if(tab=='data')render();ch=false};
+async function _push(){if(!REMOTE||fresh)return;try{
+  if(dirty.size){const by={};(await REMOTE.list()).forEach(f=>by[f.name]=f);
+    for(const k of [...dirty]){const f=by[k];if(f&&f.sum&&SY.seen[k]!==f.sum){const x=await REMOTE.read(k);if(x&&typeof x=='object')reconcile(k,x,f.sum)}}
+    {const u=S.upd;Object.assign(S,cleanState(S));S.upd=u}}
+  for(const k of [...dirty]){if(!NAMEOK.test(k)){dirty.delete(k);continue}const u=S.upd[k]||0;
+    const sum=await REMOTE.write(k,k=='meta'?{...metaOf(),upd:u,bas:SY.seen[k]||''}:{list:S.entries.filter(e=>shard(e.start)==k),upd:u,bas:SY.seen[k]||''});
+    SY.base[k]=u;SY.mine=SY.mine||{};if(sum){SY.seen[k]=sum;SY.mine[k]=sum}else{delete SY.seen[k];delete SY.mine[k]}if(S.upd[k]==u)dirty.delete(k)}
+  saveSY();try{localStorage.setItem(K,JSON.stringify(S))}catch(e){}setSync('синхронизировано в '+hm(Date.now()));maybeRender()}catch(e){if(e&&e.needLogin)needLogin=true;setSync(errTxt(e));if(tab=='data')render()}}
 function snap(){try{const day=ymd(Date.now()),b=ld('ttbak')||{};if(b[day])return;const raw=JSON.stringify(S);if(raw.length>700000)return;
   b[day]={t:Date.now(),c:S.cats.length,e:S.entries.length,p:S.plans.length+S.rec.length,s:raw};Object.keys(b).sort().slice(0,-7).forEach(k=>delete b[k]);localStorage.setItem('ttbak',JSON.stringify(b))}catch(e){}}
-async function pull(){setSync('синхронизирую…');if(!fresh)snap();try{const snap=await DB.collection('data/users/'+UID).get(),seen=new Set();
-  snap.docs.forEach(d=>{const x=d.data()||{},k=d.id,r=x.upd||0,l=S.upd[k]||0;seen.add(k);
-    if(r>l||(fresh&&r)){if(k=='meta')Object.assign(S,{cats:x.cats||S.cats,plans:x.plans||[],rec:x.rec||[],skip:x.skip||[],run:x.run||null});
-      else S.entries=S.entries.filter(e=>shard(e.start)!=k).concat(x.list||[]);S.upd[k]=r}
-    else if(r<l)dirty.add(k)});
-  fresh=false;
-  {const u=S.upd;Object.assign(S,cleanState(S));S.upd=u}
-  Object.keys(S.upd).forEach(k=>{if(!seen.has(k))dirty.add(k)});
-  try{localStorage.setItem(K,JSON.stringify(S))}catch(e){}await push();render()}catch(e){setSync('ошибка синхронизации')}}
-async function initSync(){try{if(!window.claude||!claude.use)throw 0;const u=await claude.use('user');UID=u?await u.id():null;DB=UID?await claude.use('db'):null;if(!DB)throw 0;await pull()}
-  catch(e){DB=null;setSync('недоступна: данные только на этом устройстве')}}
+const unId=(a,b)=>{const m=new Map();(Array.isArray(a)?a:[]).forEach(i=>i&&i.id&&m.set(i.id,i));(Array.isArray(b)?b:[]).forEach(i=>{if(i&&i.id&&!m.has(i.id))m.set(i.id,i)});return[...m.values()]};
+function adopt(k,x,r){ch=true;if(k=='meta')Object.assign(S,{cats:Array.isArray(x.cats)?x.cats:S.cats,plans:x.plans||[],rec:x.rec||[],skip:x.skip||[],run:x.run||null,pal:Array.isArray(x.pal)?x.pal:S.pal});
+  else S.entries=S.entries.filter(e=>shard(e.start)!=k).concat(Array.isArray(x.list)?x.list:[]);S.upd[k]=r;SY.base[k]=r}
+function mergeKey(k,x){ch=true;
+  if(k=='meta'){S.cats=unId(x.cats,S.cats);S.plans=unId(x.plans,S.plans);S.rec=unId(x.rec,S.rec);S.skip=[...new Set([...(Array.isArray(x.skip)?x.skip:[]),...S.skip])];S.pal=[...new Set([...(Array.isArray(x.pal)?x.pal:[]),...S.pal])].slice(-30);if(x.run&&!S.run)S.run=x.run}
+  else{const mine=S.entries.filter(e=>shard(e.start)==k);S.entries=S.entries.filter(e=>shard(e.start)!=k).concat(unId(x.list,mine))}
+  S.upd[k]=Date.now();dirty.add(k)}
+function reconcile(k,x,sum){const r=Number.isFinite(+x.upd)?+x.upd:0,l=S.upd[k]||0,b=SY.base[k]||0;
+  if(fresh)adopt(k,x,r);
+  else if(!b)mergeKey(k,x);
+  else{const m=SY.mine&&SY.mine[k],blind=m&&sum&&sum!==m&&x.bas!==m,rc=r>b,lc=l>b;if(blind||(rc&&lc))mergeKey(k,x);else if(rc)adopt(k,x,r);else if(lc)dirty.add(k);if((blind||rc)&&SY.mine)delete SY.mine[k]}
+  if(S.upd[k]==r)SY.base[k]=r;
+  if(sum&&!dirty.has(k))SY.seen[k]=sum}
+async function _pull(){if(!REMOTE)return;setSync('синхронизирую…');if(!fresh)snap();ch=false;
+  try{const files=(await REMOTE.list()).filter(f=>NAMEOK.test(f.name)),seen=new Set();
+    for(const f of files){const k=f.name;seen.add(k);
+      if(!fresh&&f.sum&&SY.seen[k]===f.sum)continue;
+      const x=await REMOTE.read(k);if(x&&typeof x=='object')reconcile(k,x,f.sum)}
+    fresh=false;needLogin=false;
+    {const u=S.upd;Object.assign(S,cleanState(S));S.upd=u}
+    Object.keys(S.upd).forEach(k=>{if(!seen.has(k))dirty.add(k)});
+    try{localStorage.setItem(K,JSON.stringify(S))}catch(e){}saveSY();await _push();maybeRender()}
+  catch(e){if(e&&e.needLogin)needLogin=true;setSync(errTxt(e));if(tab=='data')render()}}
+/* ---------- хранилища: база Claude (артефакт) и Google Диск (скрытая папка приложения) ---------- */
+function dbAdapter(db,id){const path='data/users/'+id,cache={};return{
+  list:async()=>(await db.collection(path).get()).docs.map(d=>{const x=d.data()||{};cache[d.id]=x;return{name:d.id,sum:'u'+(x.upd||0)}}),
+  read:async n=>cache[n],write:async(n,o)=>{await db.collection(path).doc(n).set(o);return 'u'+(o.upd||0)}}}
+function driveAdapter(){const SCOPE='https://www.googleapis.com/auth/drive.appdata',API='https://www.googleapis.com/drive/v3',UP='https://www.googleapis.com/upload/drive/v3';
+  let tok=null,exp=0,ids={},last=null;
+  const gis=()=>new Promise((res,rej)=>{if(window.google&&google.accounts&&google.accounts.oauth2)return res();const sc=document.createElement('script');sc.src='https://accounts.google.com/gsi/client';sc.async=true;sc.onload=res;sc.onerror=()=>rej(new Error('Не удалось загрузить вход Google (нет сети или заблокировано)'));document.head.append(sc)});
+  const auth=async prompt=>{await gis();return new Promise((res,rej)=>{const bad=m=>{const e=new Error(m||'auth');e.needLogin=true;rej(e)};
+    try{google.accounts.oauth2.initTokenClient({client_id:DRIVE_CLIENT_ID,scope:SCOPE,prompt,
+      callback:r=>{if(!r||r.error||!r.access_token)return bad(r&&r.error);tok=r.access_token;exp=Date.now()+Math.max(60,Number(r.expires_in)||3600)*1000-60000;res()},
+      error_callback:e=>bad(e&&e.type)}).requestAccessToken({prompt})}catch(e){bad('init')}})};
+  const ensure=async()=>{if(tok&&Date.now()<exp)return;if(!last)last=auth('none').finally(()=>last=null);await last};
+  const call=async(url,opt)=>{await ensure();const go=()=>fetch(url,{...opt,headers:{...(opt&&opt.headers),Authorization:'Bearer '+tok}});let r=await go();
+    if(r.status==401){tok=null;await ensure();r=await go()}
+    if(!r.ok){const e=new Error('http '+r.status);e.status=r.status;throw e}return r};
+  return{signIn:async()=>{await auth('')},
+    signOut:()=>{try{if(tok&&window.google)google.accounts.oauth2.revoke(tok,()=>{})}catch(e){}tok=null},
+    list:async()=>{const out=[],best={};let pt='';do{const r=await(await call(API+'/files?spaces=appDataFolder&pageSize=1000&fields='+encodeURIComponent('nextPageToken,files(id,name,md5Checksum,modifiedTime)')+(pt?'&pageToken='+encodeURIComponent(pt):''))).json();
+        (r.files||[]).forEach(f=>{const n=String(f.name||'').replace(/\.json$/,'');if(!best[n]||String(f.modifiedTime)>String(best[n].modifiedTime))best[n]=f});pt=r.nextPageToken||''}while(pt);
+      ids={};Object.keys(best).forEach(n=>{ids[n]=best[n].id;out.push({name:n,sum:best[n].md5Checksum||null})});return out},
+    read:async n=>(await call(API+'/files/'+encodeURIComponent(ids[n])+'?alt=media')).json(),
+    write:async(n,o)=>{const body=JSON.stringify(o);let r;
+      if(ids[n])r=await call(UP+'/files/'+encodeURIComponent(ids[n])+'?uploadType=media&fields=id,md5Checksum',{method:'PATCH',headers:{'Content-Type':'application/json'},body});
+      else{const bd='tt'+Math.random().toString(36).slice(2),meta=JSON.stringify({name:n+'.json',parents:['appDataFolder'],mimeType:'application/json'});
+        r=await call(UP+'/files?uploadType=multipart&fields=id,md5Checksum',{method:'POST',headers:{'Content-Type':'multipart/related; boundary='+bd},body:'--'+bd+'\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n'+meta+'\r\n--'+bd+'\r\nContent-Type: application/json\r\n\r\n'+body+'\r\n--'+bd+'--'})}
+      const j=await r.json();if(j.id)ids[n]=j.id;return j.md5Checksum||null}}}
+async function initSync(){
+  try{if(window.claude&&claude.use){const u=await claude.use('user'),id=u?await u.id():null,db=id?await claude.use('db'):null;if(db){RKIND='claude';REMOTE=dbAdapter(db,id);await pull();return}}}catch(e){}
+  if(typeof DRIVE_CLIENT_ID!='undefined'){RKIND='drive';if(SY.on){REMOTE=driveAdapter();await pull()}else setSync('не подключена')}
+  else setSync('недоступна: данные только на этом устройстве')}
+async function driveConnect(){try{setSync('вход в Google…');const a=driveAdapter();await a.signIn();REMOTE=a;SY.on=true;needLogin=false;saveSY();await pull()}
+  catch(e){REMOTE=null;SY.on=false;saveSY();setSync(e&&e.needLogin?'вход отменён или не удался':e&&e.message?e.message:errTxt(e))}render()}
+function driveDisconnect(){if(!confirm('Отключить синхронизацию? Данные на этом устройстве и копия на Google Диске останутся.'))return;try{REMOTE&&REMOTE.signOut&&REMOTE.signOut()}catch(e){}REMOTE=null;SY.on=false;SY.seen={};SY.base={};needLogin=false;saveSY();setSync('не подключена');render()}
+const syncCard=()=>{const drive=typeof DRIVE_CLIENT_ID!='undefined';let b;
+  if(RKIND=='claude'||(REMOTE&&!drive))b='<div class="mu" style="margin-top:6px">Работает, когда вы открываете эту страницу в одном и том же аккаунте Claude. Данные приватны и привязаны к аккаунту.</div><button class="btn alt" data-a="syncnow">Синхронизировать сейчас</button>';
+  else if(drive&&SY.on)b='<div class="mu" style="margin:6px 0">Копия данных хранится в скрытой папке приложения на вашем Google Диске. Другие ваши файлы приложению недоступны.</div>'+(needLogin?'<button class="btn" data-a="dsignin">Войти в Google заново</button>':'<button class="btn alt" data-a="syncnow">Синхронизировать сейчас</button>')+'<button class="btn alt" data-a="dsignout">Отключить синхронизацию</button>';
+  else if(drive)b='<div class="mu" style="margin:6px 0">Войдите в Google, чтобы хранить копию данных на своём Диске и пользоваться приложением на разных устройствах. Приложение получает доступ только к своей скрытой папке.</div><button class="btn" data-a="dsignin">Войти через Google</button>';
+  else b='<div class="mu" style="margin-top:6px">Пока данные хранятся только в этом браузере. Для переноса используйте экспорт и импорт ниже.</div>';
+  return `<div class="card"><div class="lbl">Синхронизация между устройствами</div><div id="sy">${esc(sync)}</div>${b}</div>`};
 /* ---------- план и повторы ---------- */
 function items(d){const wd=new Date(d+'T12:00').getDay();
   const r=S.rec.filter(x=>x.from<=d&&(x.mode=='daily'||(x.mode=='weekdays'&&wd>0&&wd<6)||(x.mode=='weekly'&&x.wd==wd))).map(x=>({...x,id:'r:'+x.id+':'+d,recId:x.id,date:d})).filter(p=>!S.skip.includes(p.id));
@@ -197,8 +262,7 @@ const thLbl={ac:'Основной цвет (кнопки, активные вк�
 const themeCard=()=>`<div class="card"><div class="lbl">Оформление (только на этом устройстве)</div><div class="seg">${[['auto','Как в системе'],['light','Дневной'],['dark','Ночной'],['custom','Свой']].map(m=>`<button class="chip ${TH.mode==m[0]?'on':''}" data-a="thm" data-id="${m[0]}">${m[1]}</button>`).join('')}</div>
   ${TH.mode=='custom'?`<div class="lbl">Готовые схемы</div><div class="chips" style="margin-bottom:8px">${PRESETS.map((q,i)=>`<button class="chip" data-a="thp" data-id="${i}">${q[0]}</button>`).join('')}${TH.presets.map((q,i)=>`<span class="chip" style="padding:0 0 0 12px;display:inline-flex;align-items:center"><span data-a="thu" data-id="${i}" style="padding:8px 4px 8px 0">${esc(q.name)}</span><button class="x" data-a="thdel" data-id="${i}" style="font-size:15px">✕</button></span>`).join('')}</div>${['ac','bg','tx','mu'].map(k=>`<div class="lbl">${thLbl[k]}</div>${colorF('th'+k,TH.c[k])}`).join('')}<div class="lbl">Сохранить эти цвета как свою схему</div><div class="row"><input id="thn" placeholder="Название схемы" style="margin:0"><button class="btn alt" data-a="thsave" style="margin:0">Сохранить схему</button></div>`:''}</div>`;
 const backupCard=()=>{const b=ld('ttbak')||{},ks=Object.keys(b).sort().reverse();return `<div class="card"><div class="lbl">Резервные копии на этом устройстве (за 7 дней)</div>${ks.length?ks.map(k=>`<div class="log"><span>${k.split('-').reverse().join('.')}<div class="mu">категорий ${b[k].c}, записей ${b[k].e}, планов ${b[k].p}</div></span><button class="chip" data-a="bres" data-id="${k}">Восстановить</button></div>`).join(''):'<div class="mu">Копии появятся автоматически, по одной в день.</div>'}</div>`};
-function vData(){return `<h1>Настройки</h1>${themeCard()}${backupCard()}<div class="card"><div class="lbl">Синхронизация между устройствами</div><div id="sy">${esc(sync)}</div>
-  <div class="mu" style="margin-top:6px">Пока данные хранятся только в этом браузере. Для переноса используйте экспорт и импорт ниже.</div></div>
+function vData(){return `<h1>Настройки</h1>${themeCard()}${backupCard()}${syncCard()}
   <div class="card"><div class="lbl">Экспорт</div><div class="row"><button class="btn" data-a="expj" style="margin:0">JSON (всё, полная копия)</button><button class="btn alt" data-a="expc" style="margin:0">CSV (для Excel)</button></div>
   <div class="lbl" style="margin-top:14px">Импорт (категории, подкатегории, планы, повторы, оформление и записи времени)</div><input type="file" id="fi" accept=".json,application/json">
   <textarea id="io" rows="4" placeholder="Или вставьте JSON сюда (также сюда выводится экспорт, если скачивание недоступно)"></textarea><button class="btn alt" data-a="impt">Импортировать из текста</button></div><div class="mu" style="text-align:center;margin-bottom:12px">Версия ${APP_VERSION}</div>`}
@@ -250,7 +314,9 @@ function render(){$('#app').innerHTML={track:vTrack,graph:vGraph,plan:vPlan,stat
   $('#nav').innerHTML=[['track','⏱','Трекер'],['plan','🗓','План'],['graph','📅','График'],['stats','📊','Итоги'],['cats','🏷','Категории'],['data','⚙️','Настройки']].map(t=>`<button class="${tab==t[0]?'on':''}" data-a="tab" data-id="${t[0]}"><b>${t[1]}</b>${t[2]}</button>`).join('')}
 /* ---------- действия ---------- */
 function stop(){if(!S.run)return;const e={id:uid(),cat:S.run.cat,start:S.run.start,end:Date.now(),plan:S.run.plan};S.entries.push(e);S.run=null;touch(shard(e.start));touch('meta')}
-async function out(name,text){const io=$('#io');try{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type:'application/octet-stream'}));a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),5000)}catch(_){if(io)io.value=text}}
+async function out(name,text){const io=$('#io');let ok=false;try{const d=await claude.use('downloads');if(d){await d.save({filename:name,data:text});ok=true}}catch(e){}
+  if(!ok){try{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type:'application/octet-stream'}));a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),5000);ok=true}catch(e){}}
+  if(io){io.value=text;if(!ok)io.select()}}
 function doImport(txt){if(typeof txt!='string'||txt.length>50e6){alert('Файл слишком большой');return}let x;try{x=JSON.parse(txt)}catch(e){alert('Не удалось прочитать JSON');return}
   if(!x||!Array.isArray(x.entries)||!Array.isArray(x.cats)){alert('Это не файл экспорта тайм-трекера');return}
   const th=x.theme?cleanTheme(x.theme):null;x=cleanState(x);x.theme=th;
@@ -318,7 +384,9 @@ document.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(!b
     selCat=sel.cat;sel=null}
   else if(a=='gtofact'){const ds=new Date(sel.d+'T00:00').getTime(),en={id:uid(),cat:sel.cat,start:ds+sel.s*6e4,end:ds+sel.e*6e4,plan:sel.blk.id,note:''};S.entries.push(en);touch(shard(en.start));sel=null}
   else if(a=='gdel'){const i=sel.blk.id;if(sel.blk.k=='p'){if(String(i).startsWith('r:'))S.skip.push(i);else S.plans=S.plans.filter(x=>x.id!=i);touch('meta')}else{const en=S.entries.find(x=>x.id==i);S.entries=S.entries.filter(x=>x.id!=i);if(en)touch(shard(en.start))}sel=null}
-  else if(a=='syncnow'){if(DB)pull();else initSync();return}
+  else if(a=='syncnow'){if(REMOTE)pull();else initSync();return}
+  else if(a=='dsignin'){driveConnect();return}
+  else if(a=='dsignout'){driveDisconnect();return}
   else if(a=='expj'){out('time-tracker-'+ymd(Date.now())+'.json',JSON.stringify({v:4,cats:S.cats,plans:S.plans,rec:S.rec,skip:S.skip,pal:S.pal,theme:{mode:TH.mode,c:TH.c,presets:TH.presets},entries:S.entries}));return}
   else if(a=='expc'){const r=S.entries.slice().sort((x,y)=>x.start-y.start).map(x=>[ymd(x.start),hm(x.start),hm(x.end),Math.round((x.end-x.start)/6e4),'"'+cat(x.cat).name.replace(/^([=+\-@\t\r])/,"'$1").replace(/"/g,'""')+'"'].join(';'));out('time-tracker-'+ymd(Date.now())+'.csv','\ufeffДата;Начало;Конец;Минуты;Категория\n'+r.join('\n'));return}
   else if(a=='impt'){doImport($('#io').value);return}
@@ -344,4 +412,7 @@ setInterval(()=>{const c=$('#clk');if(c&&S.run)c.textContent=clock(Date.now()-S.
 window.addEventListener('storage',e=>{try{
   if(e.key==K&&e.newValue){const n=cleanState(JSON.parse(e.newValue));if(!n.upd)n.upd=S.upd;S=n;S.rec=S.rec||[];render()}
   if(e.key=='ttheme'&&e.newValue){TH=cleanTheme(JSON.parse(e.newValue));applyTheme();if(tab=='data')render()}}catch(_){}});
+setInterval(()=>{if(REMOTE&&!document.hidden&&!dirty.size)pull()},90000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&REMOTE&&!dirty.size)pull()});
+window.addEventListener('online',()=>{if(REMOTE)pull()});
 save();render();initSync();
