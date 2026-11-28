@@ -1,5 +1,5 @@
 const DRIVE_CLIENT_ID='612647889329-omgpb364vg7s8998popkju1d47tm9mjf.apps.googleusercontent.com';
-const APP_VERSION='1.2.0';
+const APP_VERSION='1.2.1';
 /* ---------- онлайн-версия: офлайн-режим, постоянное хранилище, уведомление об обновлении ---------- */
 if('serviceWorker' in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).catch(()=>{});
 try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(e){}
@@ -89,7 +89,7 @@ let warned=false;function save(){try{localStorage.setItem(K,JSON.stringify(S))}c
 function setSync(t){sync=t;const e=$('#sy');if(e)e.textContent=t}
 const NAMEOK=/^(meta|e\d{4}-\d{2})$/;
 const errTxt=e=>e&&e.needLogin?'нужно войти в Google заново':e&&e.status==403?'доступ запрещён или превышен лимит (403)':e&&e.status==429?'слишком много запросов, повторю позже':!navigator.onLine?'нет сети, повторю позже':'ошибка синхронизации, повторю позже';
-let busy=Promise.resolve();const queue=fn=>busy=busy.then(fn,fn);
+let AUTHING=0;let busy=Promise.resolve();const queue=fn=>busy=busy.then(fn,fn);
 const push=()=>queue(_push),pull=()=>queue(_pull);
 const maybeRender=()=>{if(ch&&!/^(INPUT|SELECT|TEXTAREA)$/.test((document.activeElement||{}).tagName))render();else if(tab=='data')render();ch=false};
 async function _push(){if(!REMOTE||fresh)return;try{
@@ -130,18 +130,19 @@ function dbAdapter(db,id){const path='data/users/'+id,cache={};return{
   list:async()=>(await db.collection(path).get()).docs.map(d=>{const x=d.data()||{};cache[d.id]=x;return{name:d.id,sum:'u'+(x.upd||0)}}),
   read:async n=>cache[n],write:async(n,o)=>{await db.collection(path).doc(n).set(o);return 'u'+(o.upd||0)}}}
 function driveAdapter(){const SCOPE='https://www.googleapis.com/auth/drive.appdata',API='https://www.googleapis.com/drive/v3',UP='https://www.googleapis.com/upload/drive/v3';
-  let tok=null,exp=0,ids={},last=null;
+  let tok=null,exp=0,ids={},last=null,fail=false;
+  try{const t=JSON.parse(sessionStorage.getItem('ttok')||'null');if(t&&typeof t.t=='string'&&t.e>Date.now()+120000){tok=t.t;exp=t.e}}catch(e){}
   const gis=()=>new Promise((res,rej)=>{if(window.google&&google.accounts&&google.accounts.oauth2)return res();const sc=document.createElement('script');sc.src='https://accounts.google.com/gsi/client';sc.async=true;sc.onload=res;sc.onerror=()=>rej(new Error('Не удалось загрузить вход Google (нет сети или заблокировано)'));document.head.append(sc)});
-  const auth=async prompt=>{await gis();return new Promise((res,rej)=>{const bad=m=>{const e=new Error(m||'auth');e.needLogin=true;rej(e)};
+  const auth=async prompt=>{await gis();AUTHING=Date.now();return new Promise((res,rej)=>{const bad=m=>{const e=new Error(m||'auth');e.needLogin=true;rej(e)};
     try{google.accounts.oauth2.initTokenClient({client_id:DRIVE_CLIENT_ID,scope:SCOPE,prompt,
-      callback:r=>{if(!r||r.error||!r.access_token)return bad(r&&r.error);tok=r.access_token;exp=Date.now()+Math.max(60,Number(r.expires_in)||3600)*1000-60000;res()},
+      callback:r=>{if(!r||r.error||!r.access_token)return bad(r&&r.error);tok=r.access_token;exp=Date.now()+Math.max(60,Number(r.expires_in)||3600)*1000-60000;fail=false;AUTHING=Date.now();try{sessionStorage.setItem('ttok',JSON.stringify({t:tok,e:exp}))}catch(e){}res()},
       error_callback:e=>bad(e&&e.type)}).requestAccessToken({prompt})}catch(e){bad('init')}})};
-  const ensure=async()=>{if(tok&&Date.now()<exp)return;if(!last)last=auth('none').finally(()=>last=null);await last};
+  const ensure=async()=>{if(tok&&Date.now()<exp)return;if(fail){const e=new Error('нужно войти заново');e.needLogin=true;throw e}if(!last)last=auth('none').catch(e=>{fail=true;throw e}).finally(()=>{last=null;AUTHING=Date.now()});await last};
   const call=async(url,opt)=>{await ensure();const go=()=>fetch(url,{...opt,headers:{...(opt&&opt.headers),Authorization:'Bearer '+tok}});let r=await go();
-    if(r.status==401){tok=null;await ensure();r=await go()}
+    if(r.status==401){tok=null;try{sessionStorage.removeItem('ttok')}catch(e){}await ensure();r=await go()}
     if(!r.ok){const e=new Error('http '+r.status);e.status=r.status;throw e}return r};
-  return{signIn:async()=>{await auth('')},
-    signOut:()=>{try{if(tok&&window.google)google.accounts.oauth2.revoke(tok,()=>{})}catch(e){}tok=null},
+  return{signIn:async()=>{await auth('');fail=false},
+    signOut:()=>{try{if(tok&&window.google)google.accounts.oauth2.revoke(tok,()=>{})}catch(e){}tok=null;try{sessionStorage.removeItem('ttok')}catch(e){}},
     list:async()=>{const out=[],best={};let pt='';do{const r=await(await call(API+'/files?spaces=appDataFolder&pageSize=1000&fields='+encodeURIComponent('nextPageToken,files(id,name,md5Checksum,modifiedTime)')+(pt?'&pageToken='+encodeURIComponent(pt):''))).json();
         (r.files||[]).forEach(f=>{const n=String(f.name||'').replace(/\.json$/,'');if(!best[n]||String(f.modifiedTime)>String(best[n].modifiedTime))best[n]=f});pt=r.nextPageToken||''}while(pt);
       ids={};Object.keys(best).forEach(n=>{ids[n]=best[n].id;out.push({name:n,sum:best[n].md5Checksum||null})});return out},
@@ -412,7 +413,8 @@ setInterval(()=>{const c=$('#clk');if(c&&S.run)c.textContent=clock(Date.now()-S.
 window.addEventListener('storage',e=>{try{
   if(e.key==K&&e.newValue){const n=cleanState(JSON.parse(e.newValue));if(!n.upd)n.upd=S.upd;S=n;S.rec=S.rec||[];render()}
   if(e.key=='ttheme'&&e.newValue){TH=cleanTheme(JSON.parse(e.newValue));applyTheme();if(tab=='data')render()}}catch(_){}});
-setInterval(()=>{if(REMOTE&&!document.hidden&&!dirty.size)pull()},90000);
-document.addEventListener('visibilitychange',()=>{if(!document.hidden&&REMOTE&&!dirty.size)pull()});
-window.addEventListener('online',()=>{if(REMOTE)pull()});
+const canAuto=()=>REMOTE&&!needLogin&&Date.now()-AUTHING>15000;
+setInterval(()=>{if(canAuto()&&!document.hidden&&!dirty.size)pull()},90000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&canAuto()&&!dirty.size)pull()});
+window.addEventListener('online',()=>{if(canAuto())pull()});
 save();render();initSync();
