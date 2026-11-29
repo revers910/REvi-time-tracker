@@ -1,5 +1,5 @@
 const DRIVE_CLIENT_ID='612647889329-omgpb364vg7s8998popkju1d47tm9mjf.apps.googleusercontent.com';
-const APP_VERSION='1.4.1';
+const APP_VERSION='1.6.1';
 /* ---------- онлайн-версия: офлайн-режим, постоянное хранилище, уведомление об обновлении ---------- */
 if('serviceWorker' in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).catch(()=>{});
 try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(e){}
@@ -22,7 +22,7 @@ const vId=v=>typeof v=='string'&&RID.test(v)?v:'';
 const vArr=(a,max)=>Array.isArray(a)?a.slice(0,max):[];
 const uniq=(a)=>{const m=new Set();return a.filter(x=>x&&!m.has(x.id)&&m.add(x.id))};
 function cleanState(x){x=x&&typeof x=='object'?x:{};const o={v:SCHEMA};
-  o.cats=uniq(vArr(x.cats,1000).map(c=>c&&vId(c.id)&&{id:c.id,name:vStr(c.name,80)||'Без названия',emoji:vStr(c.emoji,8),color:vCol(c.color,'#8d99ab'),parent:vId(c.parent)}).filter(Boolean));
+  o.cats=uniq(vArr(x.cats,1000).map(c=>c&&vId(c.id)&&{id:c.id,name:vStr(c.name,80)||'Без названия',emoji:clipEmoji(vStr(c.emoji,40)),color:vCol(c.color,'#8d99ab'),parent:vId(c.parent)}).filter(Boolean));
   const ids=new Set(o.cats.map(c=>c.id));
   o.cats.forEach(c=>{const p=o.cats.find(q=>q.id==c.parent);if(!p||p.id==c.id||p.parent)c.parent=''});
   const cid=v=>{v=vId(v);return ids.has(v)?v:(v||'')};
@@ -32,7 +32,7 @@ function cleanState(x){x=x&&typeof x=='object'?x:{};const o={v:SCHEMA};
   const task=(t,extra)=>{if(!t||!vId(t.id))return null;const type=t.type=='flex'?'flex':'fixed',time=RTIME.test(t.time)?t.time:'',dur=Math.round(vNum(t.dur,0,1440,0));
     if(type=='fixed'&&!time)return null;return{id:t.id,title:vStr(t.title,120)||'Без названия',cat:cid(t.cat),type,time:type=='fixed'?time:'',dur,...extra}};
   o.plans=uniq(vArr(x.plans,100000).map(t=>t&&RDATE.test(t.date)?task(t,{date:t.date}):null).filter(Boolean));
-  o.rec=uniq(vArr(x.rec,1000).map(t=>t&&RDATE.test(t.from)?task(t,{mode:['daily','weekdays','weekly'].includes(t.mode)?t.mode:'daily',wd:Math.round(vNum(t.wd,0,6,1)),from:t.from}):null).filter(Boolean));
+  o.rec=uniq(vArr(x.rec,1000).map(t=>t&&RDATE.test(t.from)?task(t,{mode:['daily','weekdays','weekly','every'].includes(t.mode)?t.mode:'daily',wd:Math.round(vNum(t.wd,0,6,1)),n:Math.round(vNum(t.n,1,365,2)),from:t.from}):null).filter(Boolean));
   o.skip=[...new Set(vArr(x.skip,100000).filter(v=>typeof v=='string'&&RPID.test(v)&&v.startsWith('r:')))];
   o.pal=[...new Set(vArr(x.pal,60).map(c=>vCol(c,'')).filter(Boolean))].slice(-30);
   const r=x.run;o.run=r&&typeof r=='object'&&Number.isFinite(vNum(r.start,T0,Date.now()+864e5,NaN))?{cat:cid(r.cat),start:+r.start,plan:typeof r.plan=='string'&&RPID.test(r.plan)?r.plan:''}:null;
@@ -40,6 +40,7 @@ function cleanState(x){x=x&&typeof x=='object'?x:{};const o={v:SCHEMA};
   return o}
 const THDEF={ac:'#2b59ff',bg:'#eef1f6',tx:'#14202e',mu:'#6b7686'};
 const cleanTC=c=>{c=c&&typeof c=='object'?c:{};const o={};for(const k in THDEF)o[k]=vCol(c[k],THDEF[k]);return o};
+function clipEmoji(v){v=String(v==null?'':v).trim();try{if(window.Intl&&Intl.Segmenter)return[...new Intl.Segmenter(undefined,{granularity:'grapheme'}).segment(v)].slice(0,2).map(x=>x.segment).join('')}catch(e){}return Array.from(v).slice(0,12).join('')}
 function cleanTheme(t){t=t&&typeof t=='object'?t:{};return{mode:['auto','light','dark','custom'].includes(t.mode)?t.mode:'auto',c:cleanTC(t.c),
   presets:vArr(t.presets,30).map(q=>q&&vStr(q.name,40)&&{name:vStr(q.name,40),c:cleanTC(q.c)}).filter(Boolean)}}
 /* ---------- оформление ---------- */
@@ -55,8 +56,15 @@ function applyTheme(){const r=document.documentElement;['--bg','--card','--tx','
   if(TH.mode=='custom'){const c=TH.c,dk=lum3(c.bg)<.5;r.setAttribute('data-theme',dk?'dark':'light');
     r.style.setProperty('--bg',c.bg);r.style.setProperty('--card',mix3(c.bg,'#ffffff',dk?.07:.6));r.style.setProperty('--tx',c.tx);r.style.setProperty('--mu',c.mu);
     r.style.setProperty('--ac',c.ac);r.style.setProperty('--bd',mix3(c.bg,c.tx,.18));r.style.setProperty('--on',lum3(c.ac)>.58?'#14202e':'#ffffff')}
-  else if(TH.mode=='auto')r.removeAttribute('data-theme');else r.setAttribute('data-theme',TH.mode)}
-applyTheme();
+  else if(TH.mode=='auto')r.removeAttribute('data-theme');else r.setAttribute('data-theme',TH.mode);
+  try{let m=document.querySelector('meta[name=theme-color]');if(!m){m=document.createElement('meta');m.name='theme-color';document.head.appendChild(m)}
+    const bg=getComputedStyle(r).getPropertyValue('--bg').trim();if(/^#[0-9a-f]{6}$/i.test(bg))m.setAttribute('content',bg)}catch(e){}}
+applyTheme();try{matchMedia('(prefers-color-scheme: dark)').addEventListener('change',applyTheme)}catch(e){}
+const NAVS={track:['<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="13.5" r="7.5"/><path d="M12 13.5V9M9.5 3h5M18.5 6l1.2-1.2"/></svg>','Трекер'],plan:['<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="4" width="14" height="17" rx="2.5"/><path d="M8.5 10l2 2 3.5-3.5M8.5 16.5h7"/></svg>','План'],graph:['<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="2.5"/><path d="M4 10h16M8.5 3v4M15.5 3v4M8 14h2M14 14h2M8 17h2"/></svg>','График'],stats:['<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 20v-7M12 20V5M18 20v-10" stroke-width="3"/></svg>','Итоги'],cats:['<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 12.5V4.5a1 1 0 011-1h8l8 8-9 9z"/><circle cx="8.5" cy="8.5" r="1.3"/></svg>','Категории'],data:['<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="2.3" fill="var(--card)"/><circle cx="15" cy="17" r="2.3" fill="var(--card)"/></svg>','Настройки']},NAVDEF=['track','plan','graph','stats','cats','data'],ZOOMS=[70,80,90,100,110,120,130,150];
+function cleanUI(u){u=u&&typeof u=='object'?u:{};const n=(Array.isArray(u.nav)?u.nav:[]).filter((k,i,a)=>NAVDEF.includes(k)&&a.indexOf(k)==i);NAVDEF.forEach(k=>{if(!n.includes(k))n.push(k)});const z=Number(u.zoom);return{nav:n,zoom:ZOOMS.includes(z)?z:100}}
+let UI=null;try{UI=JSON.parse(localStorage.getItem('tui'))}catch(e){}UI=cleanUI(UI);
+const saveUI=()=>{try{localStorage.setItem('tui',JSON.stringify(UI))}catch(e){}};
+const applyUI=()=>{document.body.style.zoom=UI.zoom==100?'':String(UI.zoom/100)};applyUI();
 const ld=k=>{try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}};
 const hadLocal=!!(ld(K)||ld('tt1'));
 let S=cleanState(ld(K)||ld('tt1')||{cats:[
@@ -172,10 +180,12 @@ const syncInfo=()=>`<details style="margin-top:10px"><summary style="cursor:poin
   return `<div class="card"><div class="lbl">Синхронизация между устройствами</div><div id="sy">${esc(sync)}</div>${b}${drive?syncInfo():''}</div>`};
 /* ---------- план и повторы ---------- */
 function items(d){const wd=new Date(d+'T12:00').getDay();
-  const r=S.rec.filter(x=>x.from<=d&&(x.mode=='daily'||(x.mode=='weekdays'&&wd>0&&wd<6)||(x.mode=='weekly'&&x.wd==wd))).map(x=>({...x,id:'r:'+x.id+':'+d,recId:x.id,date:d})).filter(p=>!S.skip.includes(p.id));
+  const r=S.rec.filter(x=>x.from<=d&&(x.mode=='daily'||(x.mode=='weekdays'&&wd>0&&wd<6)||(x.mode=='weekly'&&x.wd==wd)||(x.mode=='every'&&dayDiff(x.from,d)%Math.max(1,+x.n||2)==0))).map(x=>({...x,id:'r:'+x.id+':'+d,recId:x.id,date:d})).filter(p=>!S.skip.includes(p.id));
   return S.plans.filter(p=>p.date==d).concat(r).sort((a,b)=>a.type==b.type?(a.time||'').localeCompare(b.time||''):a.type=='fixed'?-1:1)}
 const planDone=id=>S.entries.filter(e=>e.plan==id).reduce((a,e)=>a+e.end-e.start,0)+(S.run&&S.run.plan==id?Date.now()-S.run.start:0);
-const modeTxt=x=>x.mode=='daily'?'каждый день':x.mode=='weekdays'?'по будням':'каждый '+WD[x.wd];
+const ruD=n=>n%10==1&&n%100!=11?'день':(n%10>=2&&n%10<=4&&(n%100<10||n%100>=20))?'дня':'дней';
+const modeTxt=x=>x.mode=='daily'?'каждый день':x.mode=='weekdays'?'по будням':x.mode=='every'?((+x.n||2)==1?'каждый день':'каждые '+(+x.n||2)+' '+ruD(+x.n||2)):'каждый '+WD[x.wd];
+const dayDiff=(a,b)=>Math.round((new Date(b+'T12:00')-new Date(a+'T12:00'))/864e5);
 const kids=id=>S.cats.filter(c=>c.parent==id);
 const roots=()=>S.cats.filter(c=>!c.parent||!S.cats.some(p=>p.id==c.parent));
 const ordered=()=>roots().flatMap(r=>[r,...kids(r.id)]);
@@ -211,8 +221,9 @@ function vTrack(){const today=ymd(Date.now()),plans=items(today);let h='<h1>Чт
 const recForm=x=>`<div style="padding:4px 0 10px"><input id="rt" value="${esc(x.title)}">${catSel('rc',x.cat)}
   <select id="rtype"><option value="fixed" ${x.type=='fixed'?'selected':''}>В точное время</option><option value="flex" ${x.type=='flex'?'selected':''}>Сколько нужно времени</option></select>
   <div class="row"><input type="time" id="rtime" value="${x.time||''}"><input type="number" id="rdur" min="1" placeholder="минут" value="${x.dur||''}"></div>
-  <select id="rmode"><option value="daily" ${x.mode=='daily'?'selected':''}>Каждый день</option><option value="weekdays" ${x.mode=='weekdays'?'selected':''}>По будням</option><option value="weekly" ${x.mode=='weekly'?'selected':''}>Раз в неделю</option></select>
-  <select id="rwd">${[1,2,3,4,5,6,0].map(d=>`<option value="${d}" ${x.wd==d?'selected':''}>${WD[d]}</option>`).join('')}</select>
+  <select id="rmode"><option value="daily" ${x.mode=='daily'?'selected':''}>Каждый день</option><option value="weekdays" ${x.mode=='weekdays'?'selected':''}>По будням</option><option value="weekly" ${x.mode=='weekly'?'selected':''}>Раз в неделю</option><option value="every" ${x.mode=='every'?'selected':''}>Каждые N дней</option></select>
+  <select id="rwd" style="${x.mode=='weekly'?'':'display:none'}">${[1,2,3,4,5,6,0].map(d=>`<option value="${d}" ${x.wd==d?'selected':''}>${WD[d]}</option>`).join('')}</select>
+  <div id="rnrow" style="${x.mode=='every'?'':'display:none'}"><div class="lbl">Повторять каждые … дней</div><input type="number" id="rn" min="1" max="365" value="${+x.n||2}"></div>
   <div class="lbl">Начало повтора</div><input type="date" id="rfrom" value="${x.from}">
   <button class="btn" data-a="rsave" data-id="${x.id}" style="margin:0">Сохранить</button></div>`;
 function vPlan(){const dow=(new Date(planDate+'T12:00').getDay()+6)%7,mon=addD(planDate,-dow),list=items(planDate);
@@ -227,7 +238,8 @@ function vPlan(){const dow=(new Date(planDate+'T12:00').getDay()+6)%7,mon=addD(p
   ${catSel('pc',selCat)}
   <div class="seg"><button class="chip ${ptype=='fixed'?'on':''}" data-a="ptype" data-id="fixed">В точное время</button><button class="chip ${ptype=='flex'?'on':''}" data-a="ptype" data-id="flex">Сколько нужно времени</button></div>
   <div class="row">${ptype=='fixed'?'<input type="time" id="ptime">':''}<input type="number" id="pdur" min="1" placeholder="${ptype=='fixed'?'длительность, мин':'нужно минут'}"></div>
-  <select id="prep"><option value="once">Один раз</option><option value="daily">Каждый день</option><option value="weekdays">По будням</option><option value="weekly">Каждую неделю в этот день</option></select>
+  <select id="prep"><option value="once">Один раз</option><option value="daily">Каждый день</option><option value="weekdays">По будням</option><option value="weekly">Каждую неделю в этот день</option><option value="every">Каждые N дней</option></select>
+  <div id="pnrow" style="display:none"><div class="lbl">Повторять каждые … дней (счёт от выбранной даты)</div><input type="number" id="pn" min="1" max="365" value="2"></div>
   <button class="btn" data-a="padd">Добавить в план</button></div>`;
   if(S.rec.length)h+=`<div class="card"><div class="lbl">Повторяющиеся задачи</div>${S.rec.map(x=>`<div class="log"><span>${esc(cat(x.cat).emoji)} ${esc(x.title)}<div class="mu">${modeTxt(x)}, ${x.type=='fixed'?x.time:'в любое время'}${x.dur?' · '+dur(x.dur*6e4):''}</div></span><span><button class="x ${x.id==editRec?'on':''}" data-a="${x.id==editRec?'rcancel':'redit'}" data-id="${x.id}">✎</button><button class="x" data-a="rdel" data-id="${x.id}">✕</button></span></div>${x.id==editRec?recForm(x):''}`).join('')}</div>`;
   return h}
@@ -250,7 +262,7 @@ function vStats(){const[f,t]=rng(),L={day:'День',week:'Неделя',month:'
   h+=fbar()+`<div class="seg"><button class="chip ${grp?'on':''}" data-a="grp">Объединять подкатегории в родительские</button></div>`;h+=`<div class="card"><div class="g3"><div><b>${dur(tot)}</b><span class="mu">всего</span></div><div><b>${days.size}</b><span class="mu">дней с записями</span></div><div><b>${days.size?dur(tot/days.size):'—'}</b><span class="mu">в день</span></div></div>`;
   h+=`<div class="seg" style="margin-top:10px"><button class="chip ${sord=='chrono'?'on':''}" data-a="sord" data-id="chrono">По времени суток</button><button class="chip ${sord=='time'?'on':''}" data-a="sord" data-id="time">По затраченному времени</button></div>`;
   if(per=='day'){const k=keys[0]||ymd(f);h+=`<div class="chart big"><div class="col one" style="cursor:default">${segs(k)}</div></div>`}
-  else if(keys.length>1)h+=`<div class="chart">${keys.map(k=>`<div class="col" title="${k}" data-a="gok" data-id="${k}">${segs(k)}</div>`).join('')}</div><div class="lab">${keys.map(k=>`<span data-a="gok" data-id="${k}">${mo?+k.slice(5):+k.slice(8)}</span>`).join('')}</div>`;
+  else if(keys.length>1)h+=`<div class="chart">${keys.map(k=>`<div class="col" title="${k}" data-a="gok" data-id="${k}">${segs(k)}</div>`).join('')}</div><div class="lab">${keys.map(k=>{const n=mo?+k.slice(5):+k.slice(8),st=mo?1:keys.length>24?3:keys.length>14?2:1;return `<span data-a="gok" data-id="${k}">${(n-1)%st==0?n:''}</span>`}).join('')}</div>`;
   h+='</div><div class="card"><div class="lbl">По категориям</div>'+(rows.length?rows.map(([id,ms])=>{const c=cat(id);return `<div style="margin:12px 0"><div class="top"><span>${esc(c.emoji)} ${esc(cname(c))}</span><span>${dur(ms)} · ${Math.round(ms/tot*100)}%</span></div><div class="bar"><i style="width:${ms/tot*100}%;background:${c.color}"></i></div></div>`}).join(''):'<div class="mu">Нет данных за этот период.</div>')+'</div>';
   if(per!='all'&&per!='year'){let pl=0,dn=0;const today=ymd(Date.now());for(let x=f;x<t;x=new Date(x).setDate(new Date(x).getDate()+1)){const d=ymd(x);if(d>today)break;items(d).forEach(p=>{if(p.dur&&inCat(p.cat,fcat)){pl+=p.dur*6e4;dn+=Math.min(planDone(p.id),p.dur*6e4)}})}
     h+=`<div class="card"><div class="lbl">План и факт (пункты с длительностью)</div>${pl?`<div class="top"><span>Выполнено ${dur(dn)} из ${dur(pl)}</span><b>${Math.round(dn/pl*100)}%</b></div><div class="bar"><i style="width:${dn/pl*100}%;background:var(--ac)"></i></div>`:'<div class="mu">Нет запланированных пунктов с длительностью.</div>'}</div>`}
@@ -261,7 +273,7 @@ const getC=id=>parseC($('#'+id+'x').value);
 const catRow=c=>{const ed=c.id==editCat;
   const head=`<div class="log" style="padding-left:${c.parent?22:0}px"><span><span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${c.color};margin-right:8px"></span>${esc(c.emoji)} ${esc(c.name)}${c.parent?'':kids(c.id).length?` <span class="mu">· подкатегорий: ${kids(c.id).length}</span>`:''}</span><span style="white-space:nowrap"><button class="x" data-a="cup" data-id="${c.id}">↑</button><button class="x" data-a="cdn" data-id="${c.id}">↓</button><button class="x ${ed?'on':''}" data-a="${ed?'ccancel':'cedit'}" data-id="${c.id}">✎</button></span></div>`;
   if(!ed)return head;
-  return head+`<div style="padding:4px 0 10px"><div class="row" style="margin-bottom:8px"><input id="ce2" value="${esc(c.emoji)}" maxlength="4" style="flex:0 0 70px;margin:0"><input id="cn2" value="${esc(c.name)}" style="margin:0"></div>${colorF('cc2',c.color)}${palRow('cc2')}
+  return head+`<div style="padding:4px 0 10px"><div class="row" style="margin-bottom:8px"><input id="ce2" value="${esc(c.emoji)}" style="flex:0 0 70px;margin:0"><input id="cn2" value="${esc(c.name)}" style="margin:0"></div>${colorF('cc2',c.color)}${palRow('cc2')}
   ${kids(c.id).length?'<div class="mu" style="margin-bottom:8px">У категории есть подкатегории, поэтому её нельзя вложить в другую.</div>':`<div class="lbl">Родительская категория</div>${catSel('cp2',c.parent||'',{roots:true,first:'Без родительской (верхний уровень)',ex:c.id})}`}
   <button class="btn" data-a="csave" data-id="${c.id}" style="margin:0 0 4px">Сохранить</button>
   <div class="lbl" style="margin-top:12px">Если удалять: куда перенести записи и планы этой категории${kids(c.id).length?' (подкатегории станут обычными категориями)':''}</div>${catSel('cm','',{first:'Оставить без категории',ex:c.id})}<button class="btn alt" data-a="cdel" data-id="${c.id}" style="margin:0;color:#d4476b;border-color:#d4476b">Удалить категорию</button></div>`};
@@ -270,15 +282,20 @@ const orphanCard=()=>{const m={},add=(id,k,e)=>{if(id&&!S.cats.some(c=>c.id==id)
   S.entries.forEach(e=>add(e.cat,'e',e));S.plans.forEach(x=>add(x.cat,'p'));S.rec.forEach(x=>add(x.cat,'p'));const ks=Object.keys(m);if(!ks.length)return'';
   return `<div class="card"><div class="lbl">Найдены данные удалённых категорий</div><div class="mu" style="margin-bottom:8px">Эти записи и планы потеряли свою категорию. Назовите её, и всё вернётся на место.</div>${ks.map(id=>{const o=m[id];return `<div style="border-top:1px solid var(--bd);padding:10px 0"><div class="mu">Записей: ${o.n} (${dur(o.ms)})${o.pl?', планов: '+o.pl:''}${o.ex.length?'<br>например: '+o.ex.map(e=>ymd(e.start).split('-').reverse().slice(0,2).join('.')+' '+hm(e.start)+(e.note?' «'+esc(e.note)+'»':'')).join('; '):''}</div><div class="row" style="margin-top:6px"><input id="on_${id}" placeholder="Название категории" style="margin:0"><input id="oc_${id}" type="color" value="#8d99ab" style="flex:0 0 56px;padding:2px;margin:0"></div><button class="btn alt" data-a="orec" data-id="${id}">Вернуть категорию</button></div>`}).join('')}</div>`};
 function vCats(){return `<h1>Категории</h1>${orphanCard()}<input id="cq" placeholder="Поиск категории" value="${esc(catQ)}"><div class="card" id="clist">${catList()}</div>
-  <div class="card"><div class="lbl">Новая категория</div><div class="row" style="margin-bottom:8px"><input id="ce" placeholder="🙂" maxlength="4" style="flex:0 0 70px;margin:0"><input id="cn" placeholder="Название" style="margin:0"></div>${catSel('cp0','',{roots:true,first:'Без родительской (верхний уровень)'})}${colorF('cc','#2b59ff')}${palRow('cc')}<button class="btn" data-a="cadd">Добавить категорию</button></div>`}
+  <div class="card"><div class="lbl">Новая категория</div><div class="row" style="margin-bottom:8px"><input id="ce" placeholder="🙂" style="flex:0 0 70px;margin:0"><input id="cn" placeholder="Название" style="margin:0"></div>${catSel('cp0','',{roots:true,first:'Без родительской (верхний уровень)'})}${colorF('cc','#2b59ff')}${palRow('cc')}<button class="btn" data-a="cadd">Добавить категорию</button></div>`}
 const thLbl={ac:'Основной цвет (кнопки, активные вкладки)',bg:'Дополнительный цвет (фон)',tx:'Основной текст',mu:'Дополнительный текст (подписи)'};
 const themeCard=()=>`<div class="card"><div class="lbl">Оформление (только на этом устройстве)</div><div class="seg">${[['auto','Как в системе'],['light','Дневной'],['dark','Ночной'],['custom','Свой']].map(m=>`<button class="chip ${TH.mode==m[0]?'on':''}" data-a="thm" data-id="${m[0]}">${m[1]}</button>`).join('')}</div>
   ${TH.mode=='custom'?`<div class="lbl">Готовые схемы</div><div class="chips" style="margin-bottom:8px">${PRESETS.map((q,i)=>`<button class="chip" data-a="thp" data-id="${i}">${q[0]}</button>`).join('')}${TH.presets.map((q,i)=>`<span class="chip" style="padding:0 0 0 12px;display:inline-flex;align-items:center"><span data-a="thu" data-id="${i}" style="padding:8px 4px 8px 0">${esc(q.name)}</span><button class="x" data-a="thdel" data-id="${i}" style="font-size:15px">✕</button></span>`).join('')}</div>${['ac','bg','tx','mu'].map(k=>`<div class="lbl">${thLbl[k]}</div>${colorF('th'+k,TH.c[k])}`).join('')}<div class="lbl">Сохранить эти цвета как свою схему</div><div class="row"><input id="thn" placeholder="Название схемы" style="margin:0"><button class="btn alt" data-a="thsave" style="margin:0">Сохранить схему</button></div>`:''}</div>`;
 const backupCard=()=>{const b=ld('ttbak')||{},ks=Object.keys(b).sort().reverse();return `<div class="card"><div class="lbl">Резервные копии на этом устройстве (за 7 дней)</div>${ks.length?ks.map(k=>`<div class="log"><span>${k.split('-').reverse().join('.')}<div class="mu">категорий ${b[k].c}, записей ${b[k].e}, планов ${b[k].p}</div></span><button class="chip" data-a="bres" data-id="${k}">Восстановить</button></div>`).join(''):'<div class="mu">Копии появятся автоматически, по одной в день.</div>'}</div>`};
-function vData(){return `<h1>Настройки</h1>${themeCard()}${helpCard()}${backupCard()}${syncCard()}
+let sset='';
+const uiCard=()=>`<div class="card"><div class="lbl">Порядок разделов (только на этом устройстве)</div>${UI.nav.map((k,i)=>`<div class="log"><span>${NAVS[k][0]} ${NAVS[k][1]}</span><span style="white-space:nowrap"><button class="x" data-a="nmv" data-id="${i}" data-d="-1" ${i?'':'disabled'}>↑</button><button class="x" data-a="nmv" data-id="${i}" data-d="1" ${i<UI.nav.length-1?'':'disabled'}>↓</button></span></div>`).join('')}<button class="btn alt" data-a="nreset" style="margin:8px 0 0">Вернуть обычный порядок</button></div>
+  <div class="card"><div class="lbl">Масштаб приложения (только на этом устройстве)</div><div class="mu" style="margin-bottom:8px">Если что-то налезает друг на друга или текст слишком мелкий, измените масштаб. Сейчас: ${UI.zoom}%.</div><div class="chips">${ZOOMS.map(z=>`<button class="chip ${UI.zoom==z?'on':''}" data-a="zoom" data-id="${z}">${z}%</button>`).join('')}</div></div>`;
+const SSEC={ui:['<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 3v18M12 8h4M12 12h5M12 16h3"/></svg>','Оформление и интерфейс','Тема, порядок разделов, масштаб'],data:['<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 18h10a4 4 0 00.6-7.95A5.5 5.5 0 007 8.6 4.8 4.8 0 007 18z"/></svg>','Данные и синхронизация','Google Диск, резервные копии, экспорт и импорт']};
+function vData(){if(!SSEC[sset])return `<h1>Настройки</h1><div class="card" style="padding:6px 12px">${Object.keys(SSEC).map(k=>`<button class="srow" data-a="sset" data-id="${k}"><span class="sic">${SSEC[k][0]}</span><span><b>${SSEC[k][1]}</b><div class="mu">${SSEC[k][2]}</div></span><span class="mu" style="margin-left:auto;font-size:20px">›</span></button>`).join('')}</div>${helpCard()}`;
+  const ui=sset=='ui';return `<h1>Настройки</h1><div class="srow-h"><button class="x" data-a="sset" data-id="" aria-label="Назад" style="font-size:26px;padding:0 10px 0 0">←</button><b>${SSEC[sset][1]}</b></div>`+(ui?themeCard()+uiCard():`${syncCard()}${backupCard()}
   <div class="card"><div class="lbl">Экспорт</div><div class="row"><button class="btn" data-a="expj" style="margin:0">JSON (всё, полная копия)</button><button class="btn alt" data-a="expc" style="margin:0">CSV (для Excel)</button></div>
   <div class="lbl" style="margin-top:14px">Импорт (категории, подкатегории, планы, повторы, оформление и записи времени)</div><input type="file" id="fi" accept=".json,application/json">
-  <textarea id="io" rows="4" placeholder="Или вставьте JSON сюда (также сюда выводится экспорт, если скачивание недоступно)"></textarea><button class="btn alt" data-a="impt">Импортировать из текста</button></div><div class="mu" style="text-align:center;margin-bottom:12px">Версия ${APP_VERSION}</div>`}
+  <textarea id="io" rows="4" placeholder="Или вставьте JSON сюда (также сюда выводится экспорт, если скачивание недоступно)"></textarea><button class="btn alt" data-a="impt">Импортировать из текста</button></div><div class="mu" style="text-align:center;margin-bottom:12px">Версия ${APP_VERSION}</div>`)}
 S.pal=S.pal||[...new Set(ordered().map(c=>c.color))];
 const addPal=c=>{if(!S.pal.includes(c))S.pal.push(c);S.pal=S.pal.slice(-30)};
 const palRow=id=>`<div class="chips" style="margin:0 0 8px">${S.pal.map(c=>`<button class="sw" data-a="sw" data-id="${c}" data-t="${id}" style="background:${c}"></button>`).join('')}</div>`;
@@ -329,13 +346,13 @@ const HELP={
  graph:['График','Календарь с наглядным сравнением плана и факта по времени суток.',['Режимы: месяц, неделя и день. В дневном виде слева план, справа факт, по часам.','В дневном виде нажимайте на колонку плана или факта, чтобы выбрать промежуток, затем укажите категорию и время: пункт попадёт в план или запишется как факт.','Цвет блока — цвет категории. Нажатие на блок открывает действия с ним.','Дела без точного времени показаны отдельным списком под графиком. Есть фильтр по категориям.']],
  stats:['Итоги','Статистика: сколько времени и на что ушло за выбранный период.',['Периоды: день, неделя, месяц, год и всё время. Стрелки ‹ › листают периоды.','Столбики — по дням (в годе и «всём» — по месяцам). Нажмите на столбик, чтобы открыть итоги этого дня или месяца.','Переключатель над графиком: сегменты в порядке времени суток или по затраченному времени (как в списке ниже).','Фильтр по категории, объединение подкатегорий в родительские и блок «План и факт» помогают разбирать данные.']],
  cats:['Категории','Ваши категории трат времени: создание, порядок, цвета и подкатегории.',['Добавляйте категории с эмодзи и цветом (палитра, сохранённые цвета или код вроде #2b59ff / 43,89,255).','Подкатегория создаётся выбором родительской категории. Стрелки ↑↓ меняют порядок.','✎ открывает правку, повторное нажатие ✎ закрывает её. При удалении можно перенести записи и планы в другую категорию.','Если категория потерялась, а данные остались, сверху появится карточка восстановления.']],
- data:['Настройки','Оформление, резервные копии, синхронизация и перенос данных.',['Тема: светлая, тёмная или своя схема цветов; свои схемы можно сохранять.','Резервные копии на этом устройстве за последние 7 дней можно восстановить.','Синхронизация через Google Диск хранит данные в скрытой папке приложения и переносит их между устройствами.','Экспорт и импорт (JSON или CSV) сохраняют всё: категории, планы, повторы, оформление и записи.']]};
+ data:['Настройки','Оформление, резервные копии, синхронизация и перенос данных.',['Нажмите на пункт списка, чтобы открыть раздел, а стрелка ← возвращает назад. Повторное нажатие на «Настройки» внизу тоже возвращает к списку.','«Оформление и интерфейс»: тема (светлая, тёмная или своя схема цветов), порядок разделов внизу и масштаб приложения.','«Данные и синхронизация»: синхронизация через Google Диск между устройствами, резервные копии за последние 7 дней, экспорт и импорт.','Экспорт и импорт (JSON или CSV) сохраняют всё: категории, планы, повторы, оформление и записи.','Порядок разделов и масштаб действуют только на этом устройстве.']]};
 let helpOn=(()=>{try{return localStorage.getItem('thelp')!='0'}catch(e){return true}})(),helpOpen={};
 const helpCard=()=>`<div class="card"><div class="lbl">Подсказки</div><div class="mu" style="margin-bottom:8px">Кнопка «?» рядом с названием раздела кратко рассказывает, для чего он и что в нём можно делать.</div><div class="seg"><button class="chip ${helpOn?'on':''}" data-a="helpset" data-id="1">Показывать</button><button class="chip ${!helpOn?'on':''}" data-a="helpset" data-id="0">Скрыть</button></div></div>`;
 const withHelp=html=>{if(!helpOn||!HELP[tab])return html;const H=HELP[tab],o=helpOpen[tab];
   return html.replace(/<h1>([^<]*)<\/h1>/,(m,t)=>`<h1>${t}<button class="qb ${o?'on':''}" data-a="help" aria-label="Подсказка о разделе" aria-expanded="${!!o}">?</button></h1>${o?`<div class="card hlp"><b>${H[0]}.</b> ${H[1]}<ul>${H[2].map(x=>`<li>${x}</li>`).join('')}</ul></div>`:''}`)};
 function render(){$('#app').innerHTML=withHelp({track:vTrack,graph:vGraph,plan:vPlan,stats:vStats,cats:vCats,data:vData}[tab]())+(tab=='graph'?sheet():'');
-  $('#nav').innerHTML=[['track','⏱','Трекер'],['plan','🗓','План'],['graph','📅','График'],['stats','📊','Итоги'],['cats','🏷','Категории'],['data','⚙️','Настройки']].map(t=>`<button class="${tab==t[0]?'on':''}" data-a="tab" data-id="${t[0]}"><b>${t[1]}</b>${t[2]}</button>`).join('')}
+  $('#nav').innerHTML=UI.nav.map(k=>[k,NAVS[k][0],NAVS[k][1]]).map(t=>`<button class="${tab==t[0]?'on':''}" data-a="tab" data-id="${t[0]}"><b>${t[1]}</b>${t[2]}</button>`).join('')}
 /* ---------- действия ---------- */
 function stop(){if(!S.run)return;const e={id:uid(),cat:S.run.cat,start:S.run.start,end:Date.now(),plan:S.run.plan};S.entries.push(e);S.run=null;touch(shard(e.start));touch('meta')}
 async function out(name,text){const io=$('#io');let ok=false;try{const d=await claude.use('downloads');if(d){await d.save({filename:name,data:text});ok=true}}catch(e){}
@@ -353,7 +370,7 @@ function doImport(txt){if(typeof txt!='string'||txt.length>50e6){alert('Файл
   if(!S.cats.find(c=>c.id==selCat))selCat=S.cats[0]&&S.cats[0].id;
   Object.assign(S,cleanState(S),{upd:S.upd});touch('meta');S.entries.forEach(e=>touch(shard(e.start)));save();render();alert('Импорт выполнен')}
 document.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(!b)return;const a=b.dataset.a,id=b.dataset.id;
-  if(a=='tab')tab=id;else if(a=='sel')selCat=id;
+  if(a=='tab'){if(id=='data'&&tab=='data')sset='';tab=id}else if(a=='sel')selCat=id;
   else if(a=='start'){if(!selCat)return;S.run={cat:selCat,start:Date.now(),plan:selPlan||''};touch('meta')}
   else if(a=='stop')stop();
   else if(a=='manual'){const m=+$('#mm').value;if(!m||!selCat)return;const n=Date.now(),en={id:uid(),cat:selCat,start:n-m*6e4,end:n,plan:selPlan||''};S.entries.push(en);touch(shard(en.start))}
@@ -363,7 +380,7 @@ document.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(!b
   else if(a=='padd'){const t=$('#pt').value.trim(),d=+$('#pdur').value||0,tm=ptype=='fixed'?$('#ptime').value:'',rp=$('#prep').value;
     if(!t||(ptype=='fixed'&&!tm)||(ptype=='flex'&&!d)){alert(ptype=='fixed'?'Укажите название и время':'Укажите название и сколько минут нужно');return}
     selCat=$('#pc').value;const base={id:uid(),title:t,cat:selCat,type:ptype,time:tm,dur:d};draft='';
-    if(rp=='once')S.plans.push({...base,date:planDate});else S.rec.push({...base,mode:rp,wd:new Date(planDate+'T12:00').getDay(),from:planDate});touch('meta')}
+    if(rp=='once')S.plans.push({...base,date:planDate});else{const n=Math.round(+($('#pn')||{}).value)||2;if(rp=='every'&&(n<1||n>365)){alert('Укажите число дней от 1 до 365');return}S.rec.push({...base,mode:rp,wd:new Date(planDate+'T12:00').getDay(),n:Math.min(365,Math.max(1,n)),from:planDate})}touch('meta')}
   else if(a=='pdel'){if(id.startsWith('r:'))S.skip.push(id);else S.plans=S.plans.filter(x=>x.id!=id);touch('meta')}
   else if(a=='grp')grp=!grp;
   else if(a=='bres'){const b=ld('ttbak')||{};if(!b[id]||!confirm('Заменить текущие данные копией от '+id.split('-').reverse().join('.')+'? Текущее состояние будет потеряно (сначала сделайте экспорт, если не уверены).'))return;
@@ -384,17 +401,21 @@ document.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(!b
   else if(a=='redit'){editRec=id;tab='plan'}else if(a=='rcancel')editRec=null;
   else if(a=='rsave'){const x=S.rec.find(r=>r.id==id),t=$('#rt').value.trim(),ty=$('#rtype').value,tm=$('#rtime').value,d=+$('#rdur').value||0;
     if(!t||(ty=='fixed'&&!tm)||(ty=='flex'&&!d)){alert(ty=='fixed'?'Укажите название и время':'Укажите название и сколько минут нужно');return}
-    Object.assign(x,{title:t,cat:$('#rc').value,type:ty,time:ty=='fixed'?tm:'',dur:d,mode:$('#rmode').value,wd:+$('#rwd').value,from:$('#rfrom').value||x.from});editRec=null;touch('meta')}
+    Object.assign(x,{title:t,cat:$('#rc').value,type:ty,time:ty=='fixed'?tm:'',dur:d,mode:$('#rmode').value,wd:+$('#rwd').value,n:Math.min(365,Math.max(1,Math.round(+$('#rn').value)||2)),from:$('#rfrom').value||x.from});editRec=null;touch('meta')}
   else if(a=='rdel'){if(!confirm('Удалить повторяющуюся задачу из всех дней?'))return;S.rec=S.rec.filter(x=>x.id!=id);touch('meta')}
   else if(a=='pstart'){const p=items(planDate).find(x=>x.id==id);if(!p)return;stop();S.run={cat:p.cat,start:Date.now(),plan:p.id};selCat=p.cat;selPlan=p.id;tab='track';touch('meta')}
   else if(a=='sord'){sord=id=='chrono'?'chrono':'time';try{localStorage.setItem('tsord',sord)}catch(e){}}
   else if(a=='gok'){const n=new Date();if(id.length>7){per='day';off=Math.round((new Date(id+'T12:00')-new Date(n.getFullYear(),n.getMonth(),n.getDate(),12))/864e5)}else{per='month';off=(+id.slice(0,4)-n.getFullYear())*12+(+id.slice(5,7)-1-n.getMonth())}scrollTo(0,0)}
+  else if(a=='sset')sset=SSEC[id]?id:'';
+  else if(a=='nmv'){const i=+id,d=+b.dataset.d,j=i+d;if(j>=0&&j<UI.nav.length){[UI.nav[i],UI.nav[j]]=[UI.nav[j],UI.nav[i]];saveUI()}}
+  else if(a=='nreset'){UI.nav=NAVDEF.slice();saveUI()}
+  else if(a=='zoom'){UI=cleanUI({...UI,zoom:+id});saveUI();applyUI()}
   else if(a=='help')helpOpen[tab]=!helpOpen[tab];
   else if(a=='helpset'){helpOn=id=='1';try{localStorage.setItem('thelp',helpOn?'1':'0')}catch(e){}}
   else if(a=='per'){per=id;off=0}else if(a=='shift')off+=+id;
-  else if(a=='cadd'){const n=$('#cn').value.trim();if(!n)return;const col=getC('cc');if(!col){alert('Неверный цвет. Пример: #2b59ff или 43,89,255');return}S.cats.push({id:uid(),name:n,emoji:$('#ce').value.trim()||'🔹',color:col,parent:$('#cp0').value||''});addPal(col);if(!selCat)selCat=S.cats[0].id;touch('meta')}
+  else if(a=='cadd'){const n=$('#cn').value.trim();if(!n)return;const col=getC('cc');if(!col){alert('Неверный цвет. Пример: #2b59ff или 43,89,255');return}S.cats.push({id:uid(),name:n,emoji:clipEmoji($('#ce').value)||'🔹',color:col,parent:$('#cp0').value||''});addPal(col);if(!selCat)selCat=S.cats[0].id;touch('meta')}
   else if(a=='cedit')editCat=id;else if(a=='ccancel')editCat=null;
-  else if(a=='csave'){const n=$('#cn2').value.trim();if(!n)return;const col=getC('cc2');if(!col){alert('Неверный цвет. Пример: #2b59ff или 43,89,255');return}const c=S.cats.find(x=>x.id==id);c.name=n;c.emoji=$('#ce2').value.trim()||'🔹';c.color=col;const pe=$('#cp2');if(pe)c.parent=pe.value||'';addPal(col);editCat=null;touch('meta')}
+  else if(a=='csave'){const n=$('#cn2').value.trim();if(!n)return;const col=getC('cc2');if(!col){alert('Неверный цвет. Пример: #2b59ff или 43,89,255');return}const c=S.cats.find(x=>x.id==id);c.name=n;c.emoji=clipEmoji($('#ce2').value)||'🔹';c.color=col;const pe=$('#cp2');if(pe)c.parent=pe.value||'';addPal(col);editCat=null;touch('meta')}
   else if(a=='cdel'){const to=$('#cm').value;if(!confirm(to?'Удалить категорию и перенести её записи и планы?':'Удалить категорию? Записи останутся без категории.'))return;
     if(to){S.entries.forEach(e=>{if(e.cat==id){e.cat=to;touch(shard(e.start))}});S.plans.forEach(p=>{if(p.cat==id)p.cat=to});S.rec.forEach(p=>{if(p.cat==id)p.cat=to});if(S.run&&S.run.cat==id)S.run.cat=to}
     S.cats.forEach(k=>{if(k.parent==id)k.parent=''});S.cats=S.cats.filter(x=>x.id!=id);if(selCat==id)selCat=to||(S.cats[0]&&S.cats[0].id);editCat=null;touch('meta')}
@@ -430,7 +451,8 @@ document.addEventListener('input',e=>{const t=e.target;
   if(t.id=='tq'){tq=t.value;$('#tchips').innerHTML=tchips()}
   if(t.id=='cc'||t.id=='cc2'){const x=$('#'+t.id+'x');if(x){x.value=t.value;x.style.borderColor=''}}
   if(t.id=='ccx'||t.id=='cc2x'){const c=parseC(t.value);t.style.borderColor=c?'':'#d4476b';if(c)$('#'+t.id.slice(0,-1)).value=c}});
-document.addEventListener('change',e=>{if(e.target.id=='fsel'){fcat=e.target.value;render()}});
+document.addEventListener('change',e=>{if(e.target.id=='fsel'){fcat=e.target.value;render()}
+  const t=e.target,sh=(id,on)=>{const q=$('#'+id);if(q)q.style.display=on?'':'none'};if(t.id=='prep')sh('pnrow',t.value=='every');if(t.id=='rmode'){sh('rnrow',t.value=='every');sh('rwd',t.value=='weekly')}});
 document.addEventListener('input',e=>{const t=e.target;
   if(t.classList.contains('qs')){const sl=$('#'+t.dataset.for);sl.innerHTML=CS[t.dataset.for](t.value,sl.value)}
   if(t.classList.contains('qg'))$('#gchips').innerHTML=gchips(t.value);
