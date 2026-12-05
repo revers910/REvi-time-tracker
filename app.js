@@ -1,5 +1,5 @@
 const DRIVE_CLIENT_ID='612647889329-omgpb364vg7s8998popkju1d47tm9mjf.apps.googleusercontent.com';
-const APP_VERSION='1.6.4';
+const APP_VERSION='1.7.0';
 /* ---------- онлайн-версия: офлайн-режим, постоянное хранилище, уведомление об обновлении ---------- */
 if('serviceWorker' in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).catch(()=>{});
 try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(e){}
@@ -341,7 +341,13 @@ function vGraph(){const V=[['month','Месяц'],['week','Неделя'],['day'
   else h+=vDay();
   return h}
 function sheet(){if(!sel||tab!='graph'||gv!='day')return'';const c=cat(sel.cat),hd=(sel.k=='p'?'План':'Факт')+' · '+sel.d.split('-').reverse().slice(0,2).join('.');
-  if(sel.blk)return `<div class="sheet"><div class="top"><b>${hd}</b><span>${fm(sel.s)}–${fm(sel.e)} · ${dur((sel.e-sel.s)*6e4)}</span></div><div style="margin:4px 0 8px">${esc(c.emoji)} ${esc(cname(c))}</div><div class="row">${sel.k=='p'?'<button class="btn alt" data-a="gtofact" style="margin:0">Выполнено</button>':''}<button class="btn alt" data-a="gdel" style="margin:0">Удалить</button><button class="btn" data-a="gcancel" style="margin:0">Закрыть</button></div></div>`;
+  if(sel.edit){const rec=sel.k=='p'&&String(sel.blk.id).startsWith('r:');return `<div class="sheet"><div class="top"><b>Изменить: ${hd}</b><span class="mu">${sel.e>sel.s?dur((sel.e-sel.s)*6e4):''}</span></div>
+  <div class="row" style="margin-top:6px"><input type="time" id="gs" value="${fm(sel.s)}"><input type="time" id="ge" value="${fm(Math.min(sel.e,1439))}"></div>
+  <input class="qg" placeholder="🔍 Поиск категории" autocomplete="off" style="margin-bottom:4px"><div class="chips" id="gchips" style="flex-wrap:nowrap;overflow-x:auto;margin-bottom:8px">${gchips('')}</div>
+  <input id="gt" placeholder="Подпись (необязательно)" value="${esc(sel.title||'')}" style="margin-bottom:6px">
+  ${rec?'<div class="mu" style="margin-bottom:6px">Это повторяющаяся задача: можно изменить только этот день или все её повторы.</div><div class="row"><button class="btn" data-a="gesave" data-id="one" style="margin:0">Только этот день</button><button class="btn alt" data-a="gesave" data-id="all" style="margin:0">Все повторы</button></div>':'<button class="btn" data-a="gesave" style="margin:0 0 6px">Сохранить</button>'}
+  <button class="btn alt" data-a="gedit" style="margin:6px 0 0">Отмена правки</button></div>`}
+  if(sel.blk)return `<div class="sheet"><div class="top"><b>${hd}</b><span>${fm(sel.s)}–${fm(sel.e)} · ${dur((sel.e-sel.s)*6e4)}</span></div><div style="margin:4px 0 8px">${esc(c.emoji)} ${esc(cname(c))}</div><div class="row">${sel.k=='p'?'<button class="btn alt" data-a="gtofact" style="margin:0">Выполнено</button>':''}${sel.blk.id=='run'?'':'<button class="btn alt" data-a="gedit" style="margin:0">✎ Изменить</button>'}<button class="btn alt" data-a="gdel" style="margin:0">Удалить</button><button class="btn" data-a="gcancel" style="margin:0">Закрыть</button></div></div>`;
   return `<div class="sheet"><div class="top"><b>${hd}</b><span class="mu">${sel.e==null?'нажмите на конец интервала':dur((sel.e-sel.s)*6e4)}</span></div>
   <div class="row" style="margin-top:6px"><input type="time" id="gs" value="${fm(sel.s)}"><input type="time" id="ge" value="${sel.e==null?'':fm(Math.min(sel.e,1439))}"></div>
   <input class="qg" placeholder="🔍 Поиск категории" autocomplete="off" style="margin-bottom:4px"><div class="chips" id="gchips" style="flex-wrap:nowrap;overflow-x:auto;margin-bottom:8px">${gchips('')}</div>
@@ -353,7 +359,7 @@ function colTap(el,k,y){const H=HZ[gz],st=SN[gz],m=Math.max(0,Math.min(1440,Math
 const HELP={
  track:['Трекер','Здесь вы включаете таймер на текущее дело и добавляете время вручную.',['Выберите категорию (есть поиск) и нажмите «Начать». Таймер считает от момента старта, поэтому идёт, даже если закрыть вкладку или обновить приложение.','Можно привязать запись к пункту сегодняшнего плана: так в плане видно, сколько уже сделано.','Забыли включить? Добавьте прошедшие минуты вручную.','Список «Сегодня записано» можно править (✎) или удалять (✕).']],
  plan:['План','Планируйте дела на любые дни вперёд: в точное время или с нужной длительностью.',['«В точное время» — дело с началом в заданный час. «Сколько нужно времени» — дело без привязки к часу, но с нужной длительностью.','Повторяющиеся задачи: каждый день, по будням или раз в неделю. Их список ниже, их можно изменять и удалять.','Кнопка «Начать» у пункта запускает таймер с привязкой к плану. Полоска показывает, сколько уже выполнено.','«Пропустить день» убирает повторяющуюся задачу только на этот день.']],
- graph:['График','Календарь с наглядным сравнением плана и факта по времени суток.',['Режимы: месяц, неделя и день. В дневном виде слева план, справа факт, по часам.','В дневном виде нажимайте на колонку плана или факта, чтобы выбрать промежуток, затем укажите категорию и время: пункт попадёт в план или запишется как факт.','Цвет блока — цвет категории. Нажатие на блок открывает действия с ним.','Дела без точного времени показаны отдельным списком под графиком. Есть фильтр по категориям.']],
+ graph:['График','Календарь с наглядным сравнением плана и факта по времени суток.',['Режимы: месяц, неделя и день. В дневном виде слева план, справа факт, по часам.','В дневном виде нажимайте на колонку плана или факта, чтобы выбрать промежуток, затем укажите категорию и время: пункт попадёт в план или запишется как факт.','Нажатие на блок открывает действия: «Выполнено», «✎ Изменить» (время, категория, подпись) и «Удалить». У повторяющейся задачи можно изменить только этот день или все повторы.','Дела без точного времени показаны отдельным списком под графиком. Есть фильтр по категориям.']],
  stats:['Итоги','Статистика: сколько времени и на что ушло за выбранный период.',['Периоды: день, неделя, месяц, год и всё время. Стрелки ‹ › листают периоды.','Столбики — по дням (в годе и «всём» — по месяцам). Нажмите на столбик, чтобы открыть итоги этого дня или месяца.','Переключатель над графиком: сегменты в порядке времени суток или по затраченному времени (как в списке ниже).','Фильтр по категории, объединение подкатегорий в родительские и блок «План и факт» помогают разбирать данные.']],
  cats:['Категории','Ваши категории трат времени: создание, порядок, цвета и подкатегории.',['Добавляйте категории с эмодзи и цветом (палитра, сохранённые цвета или код вроде #2b59ff / 43,89,255).','Подкатегория создаётся выбором родительской категории. Стрелки ↑↓ меняют порядок.','✎ открывает правку, повторное нажатие ✎ закрывает её. При удалении можно перенести записи и планы в другую категорию.','Если категория потерялась, а данные остались, сверху появится карточка восстановления.']],
  data:['Настройки','Оформление, резервные копии, синхронизация и перенос данных.',['Нажмите на пункт списка, чтобы открыть раздел, а стрелка ← возвращает назад. Повторное нажатие на «Настройки» внизу тоже возвращает к списку.','«Оформление и интерфейс»: тема (светлая, тёмная или своя схема цветов), порядок разделов внизу и масштаб приложения.','«Данные и синхронизация»: синхронизация через Google Диск между устройствами, резервные копии за последние 7 дней, экспорт и импорт.','Экспорт и импорт (JSON или CSV) сохраняют всё: категории, планы, повторы, оформление и записи.','Порядок разделов и масштаб действуют только на этом устройстве.']]};
@@ -441,6 +447,18 @@ document.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(!b
     if(sel.k=='p'){S.plans.push({id:uid(),date:sel.d,title:sel.title||c.name,cat:sel.cat,type:'fixed',time:fm(sel.s),dur:sel.e-sel.s});touch('meta')}
     else{const en={id:uid(),cat:sel.cat,start:ds+sel.s*6e4,end:ds+sel.e*6e4,plan:'',note:sel.title};S.entries.push(en);touch(shard(en.start))}
     selCat=sel.cat;sel=null}
+  else if(a=='gedit'){if(!sel||!sel.blk)return;if(sel.edit){const b0=sel.orig;sel={...sel,...b0,edit:false}}else{const bl=dayBlocks(sel.d)[sel.k].find(y=>y.id==sel.blk.id);sel.orig={s:sel.s,e:sel.e,cat:sel.cat,title:sel.title};sel.title=bl?bl.t:'';sel.orig.title=sel.title;sel.edit=true}}
+  else if(a=='gesave'){if(!sel||!sel.blk||!sel.edit)return;if(!(sel.e>sel.s)||!sel.cat){alert('Конец должен быть позже начала');return}
+    const ds=new Date(sel.d+'T00:00').getTime(),de=ds+864e5,i=sel.blk.id,c=cat(sel.cat),t=(sel.title||'').trim().slice(0,200);
+    if(sel.k=='f'){const en=S.entries.find(x=>x.id==i);if(!en)return;const old=shard(en.start);
+      let st=ds+sel.s*6e4,fin=ds+sel.e*6e4;if(en.start<ds&&sel.s==sel.orig.s)st=en.start;if(en.end>de&&sel.e==sel.orig.e)fin=en.end;
+      if(sel.e==1439&&sel.orig.e==1440&&en.end>=de-6e4)fin=en.end;
+      en.start=st;en.end=fin;en.cat=sel.cat;en.note=t;touch(old);touch(shard(en.start))}
+    else if(String(i).startsWith('r:')){const rid=String(i).split(':')[1],r=S.rec.find(x=>x.id==rid);
+      if(id=='all'&&r){Object.assign(r,{type:'fixed',time:fm(sel.s),dur:sel.e-sel.s,cat:sel.cat,title:t||r.title})}
+      else{if(!S.skip.includes(i))S.skip.push(i);S.plans.push({id:uid(),date:sel.d,title:t||(r?r.title:c.name),cat:sel.cat,type:'fixed',time:fm(sel.s),dur:sel.e-sel.s})}touch('meta')}
+    else{const pl=S.plans.find(x=>x.id==i);if(!pl)return;Object.assign(pl,{type:'fixed',time:fm(sel.s),dur:sel.e-sel.s,cat:sel.cat,title:t||pl.title});touch('meta')}
+    selCat=sel.cat;sel=null}
   else if(a=='gtofact'){const ds=new Date(sel.d+'T00:00').getTime(),en={id:uid(),cat:sel.cat,start:ds+sel.s*6e4,end:ds+sel.e*6e4,plan:sel.blk.id,note:''};S.entries.push(en);touch(shard(en.start));sel=null}
   else if(a=='gdel'){const i=sel.blk.id;if(sel.blk.k=='p'){if(String(i).startsWith('r:'))S.skip.push(i);else S.plans=S.plans.filter(x=>x.id!=i);touch('meta')}else{const en=S.entries.find(x=>x.id==i);S.entries=S.entries.filter(x=>x.id!=i);if(en)touch(shard(en.start))}sel=null}
   else if(a=='syncnow'){if(REMOTE)pull();else initSync();return}
@@ -454,7 +472,7 @@ document.addEventListener('change',e=>{const t=e.target;
   if(t.id=='sp'){selPlan=t.value;const p=items(ymd(Date.now())).find(x=>x.id==selPlan);if(p)selCat=p.cat;render()}
   if(t.id=='pd'&&t.value){planDate=t.value;render()}
   if(t.id=='fi'&&t.files[0]){if(t.files[0].size>50e6){alert('Файл слишком большой');return}const r=new FileReader();r.onload=()=>doImport(r.result);r.readAsText(t.files[0])}});
-document.addEventListener('change',e=>{const t=e.target;if(sel&&!sel.blk&&(t.id=='gs'||t.id=='ge')&&t.value){const m=tmin(t.value);if(t.id=='gs')sel.s=m;else sel.e=m;render()}});
+document.addEventListener('change',e=>{const t=e.target;if(sel&&(!sel.blk||sel.edit)&&(t.id=='gs'||t.id=='ge')&&t.value){const m=tmin(t.value);if(t.id=='gs')sel.s=m;else sel.e=m;render()}});
 document.addEventListener('input',e=>{if(sel&&e.target.id=='gt')sel.title=e.target.value});
 document.addEventListener('input',e=>{const t=e.target;
   if(t.id=='cq'){catQ=t.value;$('#clist').innerHTML=catList()}
