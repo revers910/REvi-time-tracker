@@ -1,5 +1,5 @@
 const DRIVE_CLIENT_ID='612647889329-omgpb364vg7s8998popkju1d47tm9mjf.apps.googleusercontent.com';
-const APP_VERSION='1.7.0';
+const APP_VERSION='1.8.0';
 /* ---------- онлайн-версия: офлайн-режим, постоянное хранилище, уведомление об обновлении ---------- */
 if('serviceWorker' in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).catch(()=>{});
 try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(e){}
@@ -45,7 +45,7 @@ function clipEmoji(v){v=String(v==null?'':v).trim();try{if(window.Intl&&Intl.Seg
 function cleanTheme(t){t=t&&typeof t=='object'?t:{};return{mode:['auto','light','dark','custom'].includes(t.mode)?t.mode:'auto',c:cleanTC(t.c),
   presets:vArr(t.presets,30).map(q=>q&&vStr(q.name,40)&&{name:vStr(q.name,40),c:cleanTC(q.c)}).filter(Boolean)}}
 /* ---------- оформление ---------- */
-const PRESETS=[['Океан',{ac:'#0b6e99',bg:'#e6f2f7',tx:'#0f2b38',mu:'#5b7a88'}],['Лес',{ac:'#2f7d4f',bg:'#eaf3ec',tx:'#17301f',mu:'#5f7a67'}],['Закат',{ac:'#d9562b',bg:'#fbeee6',tx:'#3a1d12',mu:'#8a6a5c'}],['Неон',{ac:'#7c5cff',bg:'#12101f',tx:'#ece9ff',mu:'#8f89b5'}],['Графит',{ac:'#e0a526',bg:'#1b1b1d',tx:'#f1f1f1',mu:'#9a9a9f'}]];
+const PRESETS=[['Океан',{ac:'#0b6e99',bg:'#e6f2f7',tx:'#0f2b38',mu:'#5b7a88'}],['Лес',{ac:'#2f7d4f',bg:'#eaf3ec',tx:'#17301f',mu:'#5f7a67'}],['Закат',{ac:'#d9562b',bg:'#fbeee6',tx:'#3a1d12',mu:'#8a6a5c'}],['Неон',{ac:'#7c5cff',bg:'#12101f',tx:'#ece9ff',mu:'#8f89b5'}],['Графит',{ac:'#e0a526',bg:'#1b1b1d',tx:'#f1f1f1',mu:'#9a9a9f'}],['Мята',{ac:'#2b7765',bg:'#e3f1eb',tx:'#23382f',mu:'#52695f'}],['Лаванда',{ac:'#6a57b8',bg:'#ece8f6',tx:'#2c2842',mu:'#605a7e'}],['Персик',{ac:'#ae4f2b',bg:'#fbeadf',tx:'#41291e',mu:'#765a4d'}],['Небо',{ac:'#2a6aa0',bg:'#e1eef8',tx:'#1f3345',mu:'#4f677b'}],['Роза',{ac:'#a8456a',bg:'#f8e6ec',tx:'#45242f',mu:'#765660'}],['Шалфей',{ac:'#557333',bg:'#eaf0df',tx:'#2b3622',mu:'#5c6a51'}],['Ваниль',{ac:'#8c6212',bg:'#f7f0dc',tx:'#3b3220',mu:'#6c6046'}],['Сумерки',{ac:'#9db4f0',bg:'#232a3d',tx:'#e6e9f5',mu:'#a2abc6'}]];
 let TH=null;try{TH=JSON.parse(localStorage.getItem('ttheme'))}catch(e){}
 TH=cleanTheme(TH);
 const saveTheme=()=>{try{localStorage.setItem('ttheme',JSON.stringify(TH))}catch(e){}};
